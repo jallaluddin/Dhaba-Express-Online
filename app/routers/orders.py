@@ -162,3 +162,26 @@ def current_status(order_id: int) -> StatusEvent:
 
 # TODO Milestone 7: GET /orders/{order_id}/events
 # Live status with Server-Sent Events.
+
+@router.get("/{order_id}/events", response_class=EventSourceResponse)
+async def order_events(
+    order: OwnedOrder,
+) -> AsyncIterable[ServerSentEvent]:
+    """Stream order status changes until the order reaches a final status."""
+    settings = get_settings()
+    deadline = time.monotonic() + settings.events_max_seconds
+    last_event = None
+
+    while time.monotonic() < deadline:
+        event = current_status(order.id)
+
+        # Send the initial status and every subsequent change.
+        if event != last_event:
+            yield ServerSentEvent(data=event, event="status")
+            last_event = event
+
+        # Stop when the order is finished.
+        if event.status in FINAL_STATUSES:
+            return
+
+        await asyncio.sleep(settings.poll_seconds)

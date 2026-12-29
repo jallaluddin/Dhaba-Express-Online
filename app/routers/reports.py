@@ -1,3 +1,4 @@
+
 """GET /reports/sales for staff. (Milestone 7)"""
 
 from collections import Counter
@@ -13,8 +14,33 @@ from app.security import StaffUser
 router = APIRouter(prefix="/reports", tags=["reports"])
 
 
-# TODO Milestone 7: GET /reports/sales   staff only (staff: StaffUser), returns SalesReport
-#   orders:      how many orders exist
-#   by_status:   {"delivered": 3, "failed": 1, ...}  sorted by status name. Counter helps
-#   revenue:     the sum of total, ONLY for delivered orders
-#   best_seller: the dish with the highest quantity in delivered orders, or None
+@router.get("/sales", response_model=SalesReport)
+def sales_report(
+    staff: StaffUser,
+    session: SessionDep,
+) -> SalesReport:
+    orders = session.exec(select(Order)).all()
+
+    # Only delivered orders contribute to revenue and best seller.
+    delivered = [order for order in orders if order.status == "delivered"]
+
+    sold = Counter()
+
+    for order in delivered:
+        for item in order.items:
+            sold[item.dish_name] += item.quantity
+
+    by_status = dict(
+        sorted(Counter(order.status for order in orders).items())
+    )
+
+    revenue = sum(order.total for order in delivered)
+
+    best_seller = sold.most_common(1)[0][0] if sold else None
+
+    return SalesReport(
+        orders=len(orders),
+        by_status=by_status,
+        revenue=revenue,
+        best_seller=best_seller,
+    )
